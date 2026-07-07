@@ -58,6 +58,9 @@ func NewRouter(
 		r.Delete("/expenses/{id}", expenseHandler.Delete)
 		r.Get("/expenses/export", handler.NewExportHandler(expenseSvc).CSV)
 
+		shortcutHandler := handler.NewShortcutHandler(llmProvider, categorySvc, expenseSvc, walletSvc)
+		r.With(apimiddleware.ShortcutAuth(cfg.ShortcutAPIToken)).Post("/shortcut/expense", shortcutHandler.CreateExpense)
+
 		categoryHandler := handler.NewCategoryHandler(categorySvc, subcategorySvc)
 		r.Get("/categories", categoryHandler.List)
 		r.Get("/categories/{id}/subcategories", categoryHandler.ListSubcategories)
