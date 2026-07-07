@@ -63,19 +63,10 @@ func New(cfg *config.Config) (*Application, error) {
 	}
 	log.Info().Msgf("LLM provider: %s (%s)", llmProvider.Name(), llmProvider.Model())
 
-	telegramHandler, err := telegram.NewHandler(
-		cfg,
-		llmProvider,
-		services.categories,
-		services.expenses,
-		services.budgets,
-		services.wallets,
-		repos.llmUsage,
-		services.settings,
-	)
+	telegramHandler, err := newTelegramHandler(cfg, llmProvider, services, repos)
 	if err != nil {
 		_ = db.Close()
-		return nil, fmt.Errorf("create telegram handler: %w", err)
+		return nil, err
 	}
 
 	router := httpapi.NewRouter(
@@ -112,23 +103,27 @@ func (a *Application) Run(ctx context.Context) error {
 	rootCtx, stopBackground := context.WithCancel(ctx)
 	defer stopBackground()
 
-	go a.telegram.StartPolling(rootCtx)
+	if a.cfg.TelegramEnabled && a.telegram != nil {
+		go a.telegram.StartPolling(rootCtx)
 
-	alerter := worker.NewBudgetAlerter(
-		a.telegram.BotAPI(),
-		a.telegram.ChatID(),
-		a.services.budgets,
-		a.services.settings,
-	)
-	scheduler, err := worker.StartScheduler(a.telegram.BotAPI(), a.telegram.ChatID(), a.services.expenses, alerter)
-	if err != nil {
-		return fmt.Errorf("start scheduler: %w", err)
-	}
-	defer func() {
-		if err := scheduler.Shutdown(); err != nil {
-			log.Error().Err(err).Msg("scheduler: shutdown failed")
+		alerter := worker.NewBudgetAlerter(
+			a.telegram.BotAPI(),
+			a.telegram.ChatID(),
+			a.services.budgets,
+			a.services.settings,
+		)
+		scheduler, err := worker.StartScheduler(a.telegram.BotAPI(), a.telegram.ChatID(), a.services.expenses, alerter)
+		if err != nil {
+			return fmt.Errorf("start scheduler: %w", err)
 		}
-	}()
+		defer func() {
+			if err := scheduler.Shutdown(); err != nil {
+				log.Error().Err(err).Msg("scheduler: shutdown failed")
+			}
+		}()
+	} else {
+		log.Info().Msg("telegram disabled; skipping bot polling and telegram scheduler")
+	}
 
 	serverErr := make(chan error, 1)
 	go func() {
@@ -197,6 +192,29 @@ func newServices(repos repositories) services {
 		settings:      settingSvc,
 		wallets:       walletSvc,
 	}
+}
+
+func newTelegramHandler(cfg *config.Config, llmProvider llm.Provider, services services, repos repositories) (*telegram.Handler, error) {
+	if !cfg.TelegramEnabled {
+		log.Info().Msg("telegram disabled; skipping telegram handler")
+		return nil, nil
+	}
+
+	telegramHandler, err := telegram.NewHandler(
+		cfg,
+		llmProvider,
+		services.categories,
+		services.expenses,
+		services.budgets,
+		services.wallets,
+		repos.llmUsage,
+		services.settings,
+	)
+	if err != nil {
+		return nil, fmt.Errorf("create telegram handler: %w", err)
+	}
+
+	return telegramHandler, nil
 }
 
 func newLLMProvider(cfg *config.Config) (llm.Provider, error) {
