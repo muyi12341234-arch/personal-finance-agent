@@ -16,6 +16,7 @@ func setRequiredEnv(t *testing.T) {
 	t.Setenv("DB_PASSWORD", "password")
 	t.Setenv("DB_NAME", "llmexpensetracker")
 	t.Setenv("LLM_PROVIDER", "openai")
+	t.Setenv("SHORTCUT_API_TOKEN", "test-shortcut-token")
 }
 
 func TestLoadFromEnvDefaultsTelegramDisabled(t *testing.T) {
@@ -80,3 +81,15 @@ func TestLoadFromEnvRequiresTelegramChatIDWhenEnabled(t *testing.T) {
 	}
 }
 
+func TestLoadFromEnvRequiresShortcutAPIToken(t *testing.T) {
+	setRequiredEnv(t)
+	t.Setenv("SHORTCUT_API_TOKEN", "")
+
+	_, err := LoadFromEnv()
+	if err == nil {
+		t.Fatal("LoadFromEnv() error = nil, want missing SHORTCUT_API_TOKEN error")
+	}
+	if !strings.Contains(err.Error(), "required environment variable SHORTCUT_API_TOKEN is missing") {
+		t.Fatalf("LoadFromEnv() error = %q", err)
+	}
+}
